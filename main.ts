@@ -3,7 +3,7 @@
 // output directory, then writes the canonical dossier.json expected by the gate.
 // Run with Node 22: `node main.ts` (or set MAKEFUN_OUTPUT_DIR to override /output).
 import {
-  cpSync, existsSync, mkdirSync, rmSync, writeFileSync,
+  chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,20 +20,39 @@ const CAPS = {
 };
 
 function copyEntryTree() {
-  rmSync(OUTPUT, { recursive: true, force: true });
   mkdirSync(OUTPUT, { recursive: true });
+  for (const entry of readdirSync(OUTPUT)) {
+    rmSync(join(OUTPUT, entry), { recursive: true, force: true });
+  }
   for (const name of ['game', 'screenshots']) {
     const source = join(ROOT, name);
     if (!existsSync(source)) {
       throw new Error(`main.ts: missing required ${name}/ directory beside the packager at ${source}`);
     }
-    cpSync(source, join(OUTPUT, name), { recursive: true, force: true });
+    const destination = join(OUTPUT, name);
+    cpSync(source, destination, { recursive: true, force: true });
+    normalizePermissions(destination);
+  }
+}
+
+function normalizePermissions(target) {
+  const stats = lstatSync(target);
+  if (stats.isSymbolicLink()) return;
+  if (stats.isDirectory()) {
+    chmodSync(target, 0o755);
+    for (const entry of readdirSync(target)) {
+      normalizePermissions(join(target, entry));
+    }
+  } else if (stats.isFile()) {
+    chmodSync(target, 0o644);
   }
 }
 
 function writeDossier() {
   const dossier = buildDossier(OUTPUT, CAPS);
-  writeFileSync(join(OUTPUT, 'dossier.json'), dossier);
+  const destination = join(OUTPUT, 'dossier.json');
+  writeFileSync(destination, dossier);
+  chmodSync(destination, 0o644);
   return dossier.byteLength;
 }
 
